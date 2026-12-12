@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AsthmaGuard</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --ink:#1c2430; --muted:#6b7684; --line:#e3e7ec;
+          --l0:#1f9d55; --l1:#d69e00; --l2:#e8590c; --l3:#d62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 22px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; font-weight:650; }
+  header .who { color:var(--muted); font-size:14px; }
+  header .spacer { flex:1; }
+  .pill { font-size:12px; padding:4px 10px; border-radius:999px; background:#eef1f4; color:var(--muted); }
+  .pill.ok { background:#e3f6ea; color:#17733f; } .pill.bad { background:#fde8e8; color:#a61b1b; }
+  main { padding:18px 22px; display:grid; gap:16px; grid-template-columns: repeat(12, 1fr); max-width:1400px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .banner { grid-column: span 12; display:flex; gap:20px; align-items:center; color:#fff; border:none; }
+  .banner .lvl { font-size:44px; font-weight:750; line-height:1; }
+  .banner .txt { font-size:16px; opacity:.95; }
+  .banner .sub { font-size:13px; opacity:.85; margin-top:6px; }
+  .banner .ack { margin-left:auto; }
+  .metric { grid-column: span 3; }
+  .metric .k { font-size:13px; color:var(--muted); }
+  .metric .v { font-size:38px; font-weight:700; margin-top:4px; }
+  .metric .v small { font-size:15px; font-weight:500; color:var(--muted); }
+  .metric .s { font-size:13px; color:var(--muted); margin-top:4px; min-height:18px; }
+  .wide { grid-column: span 8; } .side { grid-column: span 4; }
+  h3 { margin:0 0 10px; font-size:15px; font-weight:650; }
+  canvas { width:100%; height:150px; display:block; }
+  ul.sym { margin:0; padding-left:18px; } ul.sym li { margin:4px 0; }
+  .log { max-height:300px; overflow:auto; font-size:13px; }
+  .log div { padding:6px 0; border-bottom:1px solid var(--line); display:flex; gap:8px; }
+  .log .t { color:var(--muted); min-width:64px; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; margin-top:4px; flex:none; }
+  button { font: inherit; font-size:14px; padding:9px 14px; border-radius:10px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  button.big { font-size:18px; padding:14px 22px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .flags span { display:inline-block; margin:3px 6px 3px 0; padding:4px 10px; border-radius:999px; background:#eef1f4; font-size:13px; }
+  .flags span.on { background:#fde8e8; color:#a61b1b; font-weight:600; }
+  .note { font-size:12px; color:var(--muted); }
+  a { color:#1864ab; }
+  .hidden { display:none !important; }
+  /* phone views */
+  .phone { max-width:480px; margin:0 auto; padding:16px; display:grid; gap:14px; }
+  .phone .card { padding:18px; }
+  .phone > * { grid-column: auto !important; }
+  .meter { height:14px; background:#eef1f4; border-radius:8px; overflow:hidden; }
+  .meter div { height:100%; width:0; background:var(--l0); transition: width .1s; }
+  .bigstatus { font-size:30px; font-weight:750; }
+  .flash { animation: flash 1s infinite; }
+  @keyframes flash { 50% { filter: brightness(1.35); } }
+  @media (max-width: 900px) { .metric { grid-column: span 6; } .wide, .side { grid-column: span 12; } .banner .lvl { font-size:32px; } }
+</style>
+</head>
+<body>
+
+<!-- ============================ MONITOR VIEW ============================ -->
+<div id="monitor" class="hidden">
+  <header>
+    <h1>AsthmaGuard</h1>
+    <span class="who" id="who"></span>
+    <span class="spacer"></span>
+    <span class="pill" id="pBand">band</span>
+    <span class="pill" id="pMic">phone mic</span>
+    <span class="pill hidden" id="pSim">SIMULATION</span>
+  </header>
+  <main>
+    <div class="card banner" id="banner">
+      <div>
+        <div class="lvl" id="lvlName">-</div>
+        <div class="sub" id="lvlTimer"></div>
+      </div>
+      <div>
+        <div class="txt" id="lvlText"></div>
+        <div class="sub" id="lvlSym"></div>
+      </div>
+      <button class="big ack hidden" id="ackBtn" onclick="cmd('ack')">Acknowledge</button>
+    </div>
+
+    <div class="card metric"><div class="k">Heart rate</div><div class="v" id="mHr">--</div><div class="s" id="mHrS"></div></div>
+    <div class="card metric"><div class="k">Blood oxygen (SpO2, estimate)</div><div class="v" id="mSp">--</div><div class="s" id="mSpS"></div></div>
+    <div class="card metric"><div class="k">Activity</div><div class="v" id="mAct" style="font-size:30px">--</div><div class="s" id="mActS"></div></div>
+    <div class="card metric"><div class="k">Breathing sounds (phone mic)</div><div class="v" id="mAud" style="font-size:26px">--</div><div class="s flags" id="mAudS"></div></div>
+
+    <div class="card wide">
+      <h3>Last 90 seconds</h3>
+      <canvas id="chHr"></canvas>
+      <canvas id="chSp" style="height:110px"></canvas>
+      <div class="note">Red: heart rate (bpm) · Blue: SpO2 (%) · dashed: resting heart rate</div>
+    </div>
+    <div class="card side">
+      <h3>Current symptoms <span class="note">(must last 4-10 s to count)</span></h3>
+      <ul class="sym" id="syms"><li>None</li></ul>
+      <h3 style="margin-top:16px">Controls</h3>
+      <div class="row">
+        <button onclick="cmd('calibrate')">Calibrate resting HR</button>
+        <button onclick="cmd('guide')">Start breathing guide</button>
+        <button onclick="cmd('stop')">Stop vibration</button>
+        <button onclick="cmd('test_fall')">Test faint check</button>
+        <button onclick="if(confirm('Restart the dashboard server?')) cmd('restart')">Restart server</button>
+      </div>
+      <div id="simBox" class="hidden" style="margin-top:14px">
+        <h3>Demo scenarios</h3>
+        <div class="note" id="simNote" style="margin-bottom:6px">Simulated readings (heart rate, oxygen, mic) follow the scenario.</div>
+        <div class="row">
+          <button onclick="cmd('sim:rest')">Resting</button>
+          <button onclick="cmd('sim:play')">Playing football</button>
+          <button onclick="cmd('sim:attack')">Asthma attack</button>
+          <button onclick="cmd('sim:severe')">Severe attack</button>
+          <button onclick="cmd('sim:recover')">Recovers</button>
+          <button onclick="cmd('sim:fall')">Faints</button>
+          <button id="simLive" class="hidden" onclick="cmd('sim:live')">Back to live band</button>
+        </div>
+      </div>
+      <div class="note" style="margin-top:14px" id="links"></div>
+    </div>
+
+    <div class="card" style="grid-column: span 12">
+      <h3>Event log</h3>
+      <div class="log" id="log"></div>
+    </div>
+    <div class="note" style="grid-column: span 12">Early-warning aid only, not a medical device. Always follow the asthma action plan and call emergency services in an emergency.</div>
+  </main>
+</div>
+
+<!-- ============================ PHONE MIC VIEW ============================ -->
+<div id="mic" class="hidden">
+  <div class="phone">
+    <div class="card">
+      <div class="note">AsthmaGuard · breathing microphone</div>
+      <div class="bigstatus" id="micStatus">Not started</div>
+      <div class="note" id="micHint">Plug in the earphones, clip the mic near the child's mouth or on the neck, then tap Start.</div>
+    </div>
+    <div class="card">
+      <div class="meter"><div id="micMeter"></div></div>
+      <div class="flags" id="micFlags" style="margin-top:12px"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="primary big" id="micStart" onclick="micStart()">Start microphone</button>
+        <button onclick="micCalibrate()">Recalibrate</button>
+      </div>
+      <div style="margin-top:12px">
+        <label class="note">Wheeze sensitivity
+          <select id="micSens" onchange="sens=this.value">
+            <option value="13">low</option><option value="11" selected>normal</option><option value="9">high</option>
+          </select></label>
+        <label class="note" style="margin-left:10px">Cough sensitivity
+          <select onchange="COUGH_FLAT=+this.value.split(',')[0]; coughRise=+this.value.split(',')[1]">
+            <option value="0.18,12">low</option><option value="0.12,10" selected>normal</option><option value="0.07,8">high</option>
+          </select></label>
+        <div style="margin-top:8px"><label class="note">Mic <select id="micDev"></select></label></div>
+      </div>
+      <div class="note" id="micErr" style="color:#a61b1b; margin-top:8px"></div>
+    </div>
+    <div class="card note">Keep this page open with the screen on. Sends breathing results (not audio) to the dashboard.</div>
+  </div>
+</div>
+
+<!-- ============================ PARENT VIEW ============================ -->
+<div id="parent" class="hidden">
+  <div class="phone">
+    <div class="card banner" id="pBanner" style="display:block">
+      <div class="note" style="color:#fff;opacity:.85" id="pWho"></div>
+      <div class="bigstatus" id="pLvl">-</div>
+      <div id="pText" style="margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div><div class="note">Heart rate</div><div class="bigstatus" id="pHr">--</div></div>
+        <div><div class="note">SpO2</div><div class="bigstatus" id="pSp">--</div></div>
+        <div><div class="note">Activity</div><div class="bigstatus" id="pAct" style="font-size:20px">--</div></div>
+      </div>
+      <ul class="sym" id="pSym" style="margin-top:12px"></ul>
+    </div>
+    <button class="primary big" id="pEnable" onclick="parentEnable()">Tap to enable alert sound</button>
+    <button class="big hidden" id="pAck" style="background:var(--l3);color:#fff;border:none" onclick="cmd('ack')">I'm on it - stop the alarm</button>
+    <div class="card"><h3>Recent events</h3><div class="log" id="pLog"></div></div>
+  </div>
+</div>
+
+<script>
+const VIEW = new URLSearchParams(location.search).get('view') || 'monitor';
+document.getElementById(VIEW).classList.remove('hidden');
+const LC = ['--l0','--l1','--l2','--l3'].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+const $ = id => document.getElementById(id);
+const fmt = (v, d=0) => (v === null || v === undefined) ? '--' : Number(v).toFixed(d);
+
+async function cmd(c) { try { await fetch('/api/cmd', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({cmd:c})}); } catch(e) {} }
+
+/* ---------------------------------------------------------------- monitor */
+function chart(canvas, series, opts) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const pad = 30, x = t => pad + (t + 90) / 90 * (w - pad - 6), y = v => h - 16 - (v - opts.min) / (opts.max - opts.min) * (h - 26);
+  g.font = '11px system-ui'; g.fillStyle = '#6b7684'; g.strokeStyle = '#e3e7ec'; g.lineWidth = 1;
+  for (const v of opts.ticks) { g.beginPath(); g.moveTo(pad, y(v)); g.lineTo(w - 6, y(v)); g.stroke(); g.fillText(v, 2, y(v) + 4); }
+  if (opts.ref) { g.setLineDash([5, 4]); g.strokeStyle = '#999'; g.beginPath(); g.moveTo(pad, y(opts.ref)); g.lineTo(w - 6, y(opts.ref)); g.stroke(); g.setLineDash([]); }
+  g.strokeStyle = opts.color; g.lineWidth = 2; g.beginPath(); let on = false;
+  for (const p of series) { if (p.v === null) { on = false; continue; }
+    const vv = Math.max(opts.min, Math.min(opts.max, p.v));
+    on ? g.lineTo(x(p.t), y(vv)) : g.moveTo(x(p.t), y(vv)); on = true; }
+  g.stroke();
+}
+
+function renderMonitor(s) {
+  $('who').textContent = `${s.patient.name}, ${s.patient.age} years`;
+  const b = $('banner'); b.style.background = LC[s.level]; b.classList.toggle('flash', s.level >= 2 && !s.acked);
+  $('lvlName').textContent = s.level_name;
+  $('lvlText').textContent = s.level_text;
+  $('lvlSym').textContent = s.symptoms.length ? 'Signs: ' + s.symptoms.join(' · ') : '';
+  let timer = `level ${s.level} for ${s.level_for_s} s`;
+  if (s.level === 1) timer += ` · parent alert in ${Math.max(0, s.escalate_after - s.level_for_s)} s if no improvement`;
+  if (s.hr_change !== null) timer += ` · HR change since guide started: ${s.hr_change > 0 ? '+' : ''}${s.hr_change.toFixed(0)} bpm`;
+  $('lvlTimer').textContent = timer;
+  $('ackBtn').classList.toggle('hidden', !(s.level >= 2 && !s.acked));
+
+  const band = s.band;
+  $('pBand').textContent = !band.connected ? 'band: NO DATA' : !band.finger ? 'band: sensor not on skin' : !band.signal ? 'band: poor pulse signal (hold still, snug strap)' : 'band OK';
+  $('pBand').className = 'pill ' + (band.connected && band.finger && band.signal ? 'ok' : 'bad');
+  $('pMic').textContent = s.audio.connected ? 'phone mic OK' : 'phone mic: not connected';
+  $('pMic').className = 'pill ' + (s.audio.connected ? 'ok' : 'bad');
+  $('pSim').classList.toggle('hidden', !s.simulated); $('simBox').classList.toggle('hidden', !s.can_demo);
+  $('simLive').classList.toggle('hidden', !s.demo_on_band);
+  $('simNote').textContent = s.demo_on_band ? `DEMO RUNNING (${s.scenario}): simulated readings, the real band still vibrates. Press "Back to live band" to stop.`
+    : s.simulated ? `Simulation (${s.scenario}): readings follow the scenario.` : 'Pressing a scenario switches to simulated readings (the real band still vibrates).';
+
+  $('mHr').innerHTML = `${fmt(band.hr)} <small>bpm</small>`;
+  $('mHrS').textContent = (s.calibrating ? 'calibrating resting HR...' : s.base_hr ? `resting ${fmt(s.base_hr)} bpm` : 'resting HR not set')
+                          + (band.rmssd ? ` · HRV ${fmt(band.rmssd)} ms` : '');
+  $('mSp').innerHTML = `${fmt(band.spo2)} <small>%</small>`;
+  $('mSpS').textContent = (band.connected && band.finger && !band.signal) ? 'waiting for a steady pulse signal'
+    : band.spo2_note ? band.spo2_note
+    : s.base_spo2 ? `baseline ${fmt(s.base_spo2)}% · change ${band.spo2 === null ? '--' : (band.spo2 - s.base_spo2 >= 0 ? '+' : '') + (band.spo2 - s.base_spo2).toFixed(0)}`
+    : 'press Calibrate (oxygen alerts use drops from baseline)';
+  $('mAct').textContent = s.fall === 'faint' ? 'NOT MOVING' : s.fall === 'checking' ? 'Fall - checking' : s.active ? 'Playing / moving' : s.recovering ? 'Recovering' : 'Resting';
+  $('mActS').textContent = band.activity === null ? '' : `movement ${band.activity.toFixed(2)} g` + (s.recovering && !s.active ? ' · HR/breathing checks paused after activity' : '');
+  const a = s.audio;
+  $('mAud').textContent = !a.connected ? 'No mic' : a.wheeze ? 'WHEEZE' : a.heavy ? 'Heavy' : 'Normal';
+  $('mAudS').innerHTML = a.connected ? `<span class="${a.wheeze ? 'on' : ''}">wheeze</span><span class="${a.heavy ? 'on' : ''}">heavy breathing</span><span class="${a.coughs_30s >= 3 ? 'on' : ''}">coughs ${a.coughs_30s || 0}/30 s</span>` : '';
+
+  $('syms').innerHTML = (s.symptoms.length ? s.symptoms.map(x => `<li>${x}</li>`).join('') : '<li>None</li>')
+    + (s.pending || []).map(x => `<li style="color:var(--muted)">checking: ${x}</li>`).join('');
+  $('log').innerHTML = s.log.map(e => `<div><span class="dot" style="background:${LC[e.level]}"></span><span class="t">${e.t}</span><span>${e.msg}</span></div>`).join('');
+  if (s.links) $('links').innerHTML = `Phone mic: <a href="${s.links.mic}">${s.links.mic}</a><br>Parent: <a href="${s.links.parent}">${s.links.parent}</a>`;
+
+  chart($('chHr'), s.history.map(h => ({t: h.t, v: h.hr})), {min: 40, max: 180, ticks: [60, 100, 140, 180], color: '#d62828', ref: s.base_hr});
+  chart($('chSp'), s.history.map(h => ({t: h.t, v: h.spo2})), {min: 80, max: 100, ticks: [85, 90, 95, 100], color: '#1864ab'});
+}
+
+/* ---------------------------------------------------------------- parent */
+let alarmCtx = null, lastBeep = 0, lastLevel = 0;
+function parentEnable() {
+  alarmCtx = new (window.AudioContext || window.webkitAudioContext)();
+  $('pEnable').classList.add('hidden');
+  beep(0.15);
+}
+function beep(len = 0.25) {
+  if (!alarmCtx) return;
+  const o = alarmCtx.createOscillator(), g = alarmCtx.createGain();
+  o.frequency.value = 880; o.type = 'square'; g.gain.value = 0.25;
+  o.connect(g); g.connect(alarmCtx.destination); o.start(); o.stop(alarmCtx.currentTime + len);
+}
+function renderParent(s) {
+  $('pWho').textContent = `${s.patient.name}, ${s.patient.age} years`;
+  const b = $('pBanner'); b.style.background = LC[s.level]; b.classList.toggle('flash', s.level >= 2 && !s.acked);
+  $('pLvl').textContent = s.level_name; $('pText').textContent = s.level_text;
+  const dHr = (s.band.hr && s.base_hr) ? Math.round(s.band.hr - s.base_hr) : null;
+  const dSp = (s.band.spo2 && s.base_spo2) ? Math.round(s.band.spo2 - s.base_spo2) : null;
+  const sign = v => v === null || Math.abs(v) < 3 ? '' : ` <small style="font-size:55%">(${v > 0 ? '+' : ''}${v})</small>`;
+  $('pHr').innerHTML = fmt(s.band.hr) + sign(dHr); $('pSp').innerHTML = (s.band.spo2 === null ? '--' : fmt(s.band.spo2) + '%') + sign(dSp);
+  $('pAct').textContent = s.fall === 'faint' ? 'NOT MOVING' : s.active ? 'Playing' : 'Resting';
+  $('pSym').innerHTML = s.symptoms.map(x => `<li>${x}</li>`).join('');
+  $('pLog').innerHTML = s.log.slice(0, 8).map(e => `<div><span class="dot" style="background:${LC[e.level]}"></span><span class="t">${e.t}</span><span>${e.msg}</span></div>`).join('');
+  if (s.level === 1) $('pText').textContent = `${s.level_text} Breathing exercise running on the band - you will be alarmed in ${Math.max(0, s.escalate_after - s.level_for_s)} s if it does not help.`;
+  if (s.level > lastLevel && s.level === 1) {          // early warning: one soft notification
+    beep(0.08); setTimeout(() => beep(0.08), 180);
+    if (navigator.vibrate) navigator.vibrate([150, 100, 150]);
+  }
+  lastLevel = s.level;
+  const alarming = s.level >= 2 && !s.acked;
+  $('pAck').classList.toggle('hidden', !alarming);
+  const now = Date.now();
+  if (alarming && now - lastBeep > (s.level === 3 ? 700 : 2500)) {
+    lastBeep = now; beep(s.level === 3 ? 0.4 : 0.25);
+    if (navigator.vibrate) navigator.vibrate(s.level === 3 ? [400, 200, 400] : [300]);
+  }
+}
+
+/* ---------------------------------------------------------------- polling */
+async function poll() {
+  try {
+    const s = await (await fetch('/api/state')).json();
+    if (!s.links) s.links = {mic: `https://${location.hostname}:8443/?view=mic`, parent: `https://${location.hostname}:8443/?view=parent`};
+    if (VIEW === 'monitor') renderMonitor(s);
+    if (VIEW === 'parent') renderParent(s);
+  } catch (e) {}
+}
+if (VIEW !== 'mic') { poll(); setInterval(poll, VIEW === 'parent' ? 1000 : 600); }
+
+/* ---------------------------------------------------------------- phone mic analysis
+   Same ideas as analyze_breath.py, simplified for the browser:
+   wheeze = lasting narrow tone above the room background, with breath airflow
+   cough  = short burst much louder than the last 2 s, fast onset
+   heavy  = breath loudness 6+ dB above this child's calibrated normal            */
+let sens = 11, ac = null, an = null, spec = null, sm = null, bg = null, bgLevel = null, baseLoud = null;
+let phase = 'idle', phaseEnd = 0, calibQ = [], calibL = [], lvlHist = [], run = 0, runBin = -1, wheezeT = 0, coughs = [], newCoughs = 0, coughCool = 0;
+let burst = null, heavySince = 0, voiceT = -1e9, lastBurst = '';
+let COUGH_FLAT = 0.12, coughRise = 10;
+
+async function listMics() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    $('micDev').innerHTML = devs.map(d => `<option value="${d.deviceId}">${d.label || 'microphone'}</option>`).join('');
+  } catch (e) {}
+}
+async function micStart() {
+  $('micErr').textContent = '';
+  if (!navigator.mediaDevices || !window.isSecureContext) {
+    $('micErr').textContent = 'Microphone needs HTTPS: open https://<laptop-ip>:8443/?view=mic'; return;
+  }
+  try {
+    const devId = $('micDev').value;
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {deviceId: devId ? {exact: devId} : undefined,
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ac.createMediaStreamSource(stream);
+    an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0;
+    src.connect(an);
+    spec = new Float32Array(an.frequencyBinCount);
+    $('micStart').textContent = 'Running'; $('micStart').disabled = true;
+    listMics();
+    micCalibrate();
+    setInterval(micFrame, 50);
+    setInterval(micPost, 500);
+  } catch (e) { $('micErr').textContent = 'Microphone error: ' + e.message; }
+}
+function micCalibrate() { phase = 'quiet'; phaseEnd = performance.now() + 3000; calibQ = []; calibL = []; }
+const binHz = () => ac.sampleRate / an.fftSize;
+const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+
+function micFrame() {
+  an.getFloatFrequencyData(spec);
+  const hz = binHz(), lo = Math.round(100 / hz), hi = Math.round(2500 / hz), wHi = Math.round(1600 / hz);
+  let p = 0; for (let k = lo; k <= hi; k++) p += Math.pow(10, spec[k] / 10);
+  const level = 10 * Math.log10(p + 1e-12);
+  if (!sm) sm = Float32Array.from(spec); else for (let k = 0; k < spec.length; k++) sm[k] += 0.35 * (spec[k] - sm[k]);
+  lvlHist.push(level); if (lvlHist.length > 80) lvlHist.shift();
+  const now = performance.now();
+
+  if (phase === 'quiet') {
+    calibQ.push(Float32Array.from(sm)); calibL.push(level);
+    show(`Calibrating 1/2: stay quiet, hold breath (${Math.ceil((phaseEnd - now) / 1000)} s)`, 0);
+    if (now > phaseEnd) {
+      bg = new Float32Array(spec.length);
+      for (let k = 0; k < spec.length; k++) bg[k] = median(calibQ.map(f => f[k]));
+      bgLevel = median(calibL); phase = 'base'; phaseEnd = now + 10000; calibL = [];
+    }
+    return;
+  }
+  if (phase === 'base') {
+    calibL.push(level);
+    show(`Calibrating 2/2: breathe normally (${Math.ceil((phaseEnd - now) / 1000)} s)`, level - bgLevel);
+    if (now > phaseEnd) {
+      baseLoud = pct(calibL, 0.9) - bgLevel; phase = 'run';
+      if (baseLoud < 8) {
+        $('micErr').textContent = `Breathing was very quiet during calibration (${baseLoud.toFixed(0)} dB). Move the mic closer to the mouth / onto the neck and tap Recalibrate.`;
+        baseLoud = 8;
+      } else $('micErr').textContent = '';
+    }
+    return;
+  }
+  if (phase !== 'run') return;
+
+  // wheeze: best lasting narrow peak in 100-1600 Hz
+  // voice = a stack of 3+ harmonic peaks (wheeze has 1-2 tones) -> someone is talking
+  let best = -1, bestP = 0, nPeaks = 0;
+  const vHi = Math.round(3000 / hz);
+  for (let k = lo; k <= vHi; k++) {
+    const nb = []; for (let j = k - 10; j <= k + 10; j++) if (j !== k && j > 0) nb.push(sm[j]);
+    const peaky = sm[k] - median(nb);
+    const isPeak = sm[k] >= sm[k - 1] && sm[k] >= sm[k + 1] && sm[k] - bg[k] > 8;
+    if (isPeak && peaky > 6) nPeaks++;
+    if (k <= wHi && isPeak && peaky > sens && peaky > bestP) { best = k; bestP = peaky; }
+  }
+  if (nPeaks >= 3) voiceT = now;
+  const talking = now - voiceT < 2000;
+  const aLo = Math.round(150 / hz), aHi = Math.round(1000 / hz), air = [];
+  for (let k = aLo; k <= aHi; k++) air.push(sm[k] - bg[k]);
+  const tonal = best > 0 && median(air) > 4 && !talking;
+  if (tonal && (run === 0 || Math.abs(best - runBin) <= 2)) { run++; runBin = best; }
+  else { if (run * 50 >= 350 && run * 50 <= 4000) wheezeT = now; run = tonal ? 1 : 0; runBin = best; }
+  if (run * 50 >= 350 && run * 50 <= 4000) wheezeT = now;
+
+  // cough: short (80-600 ms), much louder than the last 2 s, fast onset, and NOISY (spectral
+  // flatness high). Voice is tonal (low flatness), so talking nearby is not counted as coughing.
+  const n = lvlHist.length;
+  let lin = 0, logs = 0, cnt = 0;
+  for (let k = Math.round(200 / hz); k <= Math.round(4000 / hz); k++) { const pw = Math.pow(10, spec[k] / 10) + 1e-12; lin += pw; logs += Math.log(pw); cnt++; }
+  const flat = Math.exp(logs / cnt) / (lin / cnt);
+  // cough = explosive burst: fast rise, loud core (within 10 dB of its peak) of 50-700 ms, and noisy
+  // during its first 150 ms. Echo / a following cough doesn't matter: only the loud core is timed.
+  if (n > 10) {
+    const med = median(lvlHist.slice(0, n - 1));
+    if (!burst && now > coughCool && now - voiceT > 700 && level > med + coughRise && level > bgLevel + 15 && level - lvlHist[n - 4] > 7) {
+      burst = {start: now, peak: level, coreEnd: now, flat: flat, med: med};
+    } else if (burst) {
+      if (now - burst.start < 150) burst.flat = Math.max(burst.flat, flat);
+      if (level > burst.peak) burst.peak = level;
+      if (level > burst.peak - 10) burst.coreEnd = now;
+      const ended = level < burst.peak - 15 || level < burst.med + 6 || now - burst.coreEnd > 250;
+      if (ended || now - burst.start > 1500) {
+        const dur = burst.coreEnd - burst.start + 50;
+        const ok = !(now - burst.start > 1500 && !ended) && dur >= 50 && dur <= 700 && burst.flat > COUGH_FLAT;
+        if (ok) { coughs.push(now); newCoughs++; }
+        lastBurst = `last loud sound: ${dur.toFixed(0)} ms, noisiness ${burst.flat.toFixed(2)} -> ${ok ? 'COUGH' : dur > 700 ? 'too long (voice/noise)' : 'too tonal (voice)'}`;
+        burst = null; coughCool = now + 250;
+      }
+    }
+  }
+  coughs = coughs.filter(t => now - t < 30000);
+
+  const loud = pct(lvlHist, 0.9) - bgLevel;
+  heavySince = (loud > baseLoud + 6 && !talking) ? (heavySince || now) : 0;
+  const heavy = heavySince && now - heavySince > 3000;          // must last 3 s
+  const wheeze = now - wheezeT < 3000;
+  show(wheeze ? 'WHEEZE' : heavy ? 'Heavy breathing' : talking ? 'Talking (paused)' : 'Breathing normally', level - bgLevel, {wheeze, heavy});
+  window._res = {wheeze, heavy: !!heavy, talking, coughs_30s: coughs.length, loudness_db: +loud.toFixed(1), base_db: +baseLoud.toFixed(1)};
+}
+function show(text, lvl, f) {
+  $('micStatus').textContent = text;
+  $('micMeter').style.width = Math.max(0, Math.min(100, lvl * 2)) + '%';
+  $('micMeter').style.background = f && (f.wheeze || f.heavy) ? LC[3] : LC[0];
+  if (f) $('micFlags').innerHTML = `<span class="${f.wheeze ? 'on' : ''}">wheeze</span><span class="${f.heavy ? 'on' : ''}">heavy</span><span class="${coughs.length >= 4 ? 'on' : ''}">coughs ${coughs.length}/30 s</span><div class="note" style="margin-top:6px">${lastBurst}</div>`;
+}
+async function micPost() {
+  if (phase !== 'run' || !window._res) return;
+  const body = {...window._res, new_coughs: newCoughs}; newCoughs = 0;
+  try { await fetch('/api/audio', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); $('micHint').textContent = 'Connected to dashboard'; }
+  catch (e) { $('micHint').textContent = 'Cannot reach the dashboard (same Wi-Fi?)'; }
+}
+if (VIEW === 'mic') listMics();
+</script>
+</body>
+</html>
